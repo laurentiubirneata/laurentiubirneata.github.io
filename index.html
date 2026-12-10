@@ -53,9 +53,16 @@ input:focus,textarea:focus{border-color:var(--ac)}
 .ly{color:var(--mu);font-size:13px;margin-top:6px}
 #fx{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;z-index:6}
 #fx .pn{max-height:88vh;overflow-y:auto}
-.sl{margin:12px 0}
+.sl{margin:18px 0}
 .sl .row{justify-content:space-between;font-size:14px}
-.sl input[type=range]{width:100%;padding:0;border:0;background:none;accent-color:var(--ac);height:28px}
+input[type=range]{--p:0%;-webkit-appearance:none;appearance:none;width:100%;height:46px;padding:0;margin:2px 0 0;border:0;background:transparent;touch-action:pan-y;cursor:pointer}
+input[type=range]:focus{outline:none}
+input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:99px;background:linear-gradient(to right,var(--ac) var(--p),var(--ln) var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;margin-top:-11px;border-radius:50%;background:var(--ac);border:4px solid #fff;box-shadow:0 2px 8px #0009}
+input[type=range]::-moz-range-track{height:12px;border-radius:99px;background:var(--ln)}
+input[type=range]::-moz-range-progress{height:12px;border-radius:99px;background:var(--ac)}
+input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;background:var(--ac);border:4px solid #fff;box-shadow:0 2px 8px #0009}
+.stp{display:flex;gap:8px;margin-top:4px}.stp .ic{flex:1;padding:10px;font-weight:700}
 .sl .v{color:var(--mu);font-variant-numeric:tabular-nums}
 .fxb{display:flex;gap:8px;margin-top:14px;position:sticky;bottom:0;background:var(--cd);padding-top:8px}
 .fxb button{flex:1;padding:12px;border-radius:12px;font-weight:700}
@@ -304,13 +311,19 @@ function drawFx(){const t=fxT,L=t.layers;
  if(fxK=='beat'){const b=t.bfx||(t.bfx={vol:.8,mute:false,off:0});
   $('#fxl').hidden=false;$('#lyn').hidden=true;$('#lym').checked=!!b.mute;$('#lyd').hidden=true;
   $('#fxs').innerHTML=`<div class="sl"><div class="row"><span>Volum beat</span><span class="v" id="v_bvol">${Math.round(b.vol*100)}%</span></div><input type="range" min="0" max="1.5" step=".05" value="${b.vol}" data-fk="bvol"></div>`+
-   `<div class="sl"><div class="row"><span>Decalaj beat (dacă vocea nu cade pe ritm)</span><span class="v" id="v_boff">${b.off||0} ms</span></div><input type="range" min="-600" max="600" step="5" value="${b.off||0}" data-fk="boff"></div>`;return}
+   `<div class="sl"><div class="row"><span>Decalaj beat (dacă vocea nu cade pe ritm)</span><span class="v" id="v_boff">${b.off||0} ms</span></div><input type="range" min="-600" max="600" step="1" value="${b.off||0}" data-fk="boff">${stp('boff')}</div>`;fillAll();return}
  const o=fxK=='main'?t:L.find(l=>l.id==fxK),f=fxOf(o),isL=fxK!='main';
  $('#fxl').hidden=!isL;$('#lyn').hidden=!isL;$('#lyd').hidden=!isL;if(isL){$('#lyn').value=o.name;$('#lym').checked=!!o.mute}
  const rows=FXL.map(([k,lab,mi,ma])=>`<div class="sl"><div class="row"><span>${lab}</span><span class="v" id="v_${k}">${Math.round(f[k]*100)}%</span></div><input type="range" min="${mi}" max="${ma}" step=".05" value="${f[k]}" data-fk="${k}"></div>`);
  rows.splice(1,0,`<div class="sl"><div class="row"><span>Tonalitate autotune</span></div><select data-fk="key" style="width:100%;margin-top:6px;font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:9px 10px">${KEYS.map(([v,n])=>`<option value="${v}"${(f.key||'')==v?' selected':''}>${n}</option>`).join('')}</select></div>`);
- if(isL)rows.push(`<div class="sl"><div class="row"><span>Decalaj (dacă vocea vine prea târziu/devreme)</span><span class="v" id="v_off">${o.off||0} ms</span></div><input type="range" min="-600" max="600" step="5" value="${o.off||0}" data-fk="off"></div>`);
- $('#fxs').innerHTML=rows.join('')}
+ if(isL)rows.push(`<div class="sl"><div class="row"><span>Decalaj (dacă vocea vine prea târziu/devreme)</span><span class="v" id="v_off">${o.off||0} ms</span></div><input type="range" min="-600" max="600" step="1" value="${o.off||0}" data-fk="off">${stp('off')}</div>`);
+ $('#fxs').innerHTML=rows.join('');fillAll()}
+const stp=k=>`<div class="stp"><button class="ic" data-sk="${k}" data-sv="-10">−10 ms</button><button class="ic" data-sk="${k}" data-sv="10">+10 ms</button></div>`;
+const fillR=el=>{const mi=+el.min||0,ma=+el.max||100;el.style.setProperty('--p',((+el.value-mi)/(ma-mi)*100)+'%')};
+const fillAll=()=>document.querySelectorAll('input[type=range]').forEach(fillR);
+document.addEventListener('input',e=>{if(e.target.type=='range')fillR(e.target)});
+$('#fxs').onclick=e=>{const b=e.target.closest('[data-sk]');if(!b)return;const el=$(`#fxs [data-fk="${b.dataset.sk}"]`);
+ el.value=Math.max(+el.min,Math.min(+el.max,+el.value+ +b.dataset.sv));el.dispatchEvent(new Event('input',{bubbles:true}))};
 $('#fxc').onclick=e=>{const k=e.target.dataset.k;if(!k)return;fxK=k;drawFx()};
 $('#fxs').oninput=e=>{const k=e.target.dataset.fk;if(!k)return;
  if(k=='bvol'||k=='boff'){const b=fxT.bfx,v=+e.target.value;if(k=='bvol'){b.vol=v;$('#v_bvol').textContent=Math.round(v*100)+'%'}else{b.off=v;$('#v_boff').textContent=v+' ms'}lazy();return}
@@ -349,7 +362,7 @@ $('#lrs').onclick=()=>{if(lrec)lrec.stop()};
 // --- beat per note ---
 const sec=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 function drawBeat(){const b=cur&&cur.beat;$('#bta').hidden=!!b;$('#bti').hidden=!b;if(!b)return;
- $('#btn').textContent='🎵 '+b.name;const sl=$('#bts');sl.max=Math.max(1,Math.floor(b.dur||1));sl.value=b.start||0;$('#btsv').textContent=sec(b.start||0)}
+ $('#btn').textContent='🎵 '+b.name;const sl=$('#bts');sl.max=Math.max(1,Math.floor(b.dur||1));sl.value=b.start||0;$('#btsv').textContent=sec(b.start||0);fillR(sl)}
 let bprev=null;
 function stopBeatPrev(){if(bprev){try{bprev.stop()}catch(e){}bprev=null}$('#btp').textContent='▶ Ascultă de aici'}
 $('#btp').onclick=async()=>{if(bprev)return stopBeatPrev();const c=actx();
