@@ -197,10 +197,10 @@ if(SR){$('#dic').hidden=false;$('#sww').hidden=false;
  $('#dic').onclick=()=>{if(rec){toast('Oprește întâi înregistrarea.');return}stt.on?stt.stop():stt.start('dic')};
 }
 // --- audio engine: effects, layers, mix ---
-const FXD={clar:0,comp:0,rev:0,echo:0,vol:1};
-const FXL=[['clar','Claritate (mai puțin înfundat)',0,1],['comp','Compresie (vocea mai în față)',0,1],['rev','Reverb',0,1],['echo','Ecou',0,1],['vol','Volum',0,2]];
+const FXD={clar:0,comp:0,rev:0,echo:0,vol:1,tune:0,key:''};
+const FXL=[['tune','Autotune (subtil → robotic)',0,1],['clar','Claritate (mai puțin înfundat)',0,1],['comp','Compresie (vocea mai în față)',0,1],['rev','Reverb',0,1],['echo','Ecou',0,1],['vol','Volum',0,2]];
 const fxOf=o=>(o.fx=Object.assign({},FXD,o.fx||{}));
-const hasFx=t=>{const f=t.fx||{};return ['clar','comp','rev','echo'].some(k=>f[k]>0)||(f.vol!=null&&f.vol!=1)||(t.layers||[]).length>0};
+const hasFx=t=>{const f=t.fx||{};return ['clar','comp','rev','echo','tune'].some(k=>f[k]>0)||(f.vol!=null&&f.vol!=1)||(t.layers||[]).length>0};
 let AC=null;const actx=()=>{if(!AC){const C=window.AudioContext||window.webkitAudioContext;AC=new C()}if(AC.state!='running')AC.resume();return AC};
 const bufs=new WeakMap();
 async function dec(blob){if(bufs.has(blob))return bufs.get(blob);const ab=await blob.arrayBuffer();
@@ -226,8 +226,43 @@ function chain(c,buf,f,gain,out,irb){
   g.connect(d);d.connect(lp);lp.connect(fb);fb.connect(d);lp.connect(w);w.connect(out)}
  return s}
 const hasBeat=t=>t.bOff!=null&&cur&&cur.beat;
-async function voices(t,withMuted){const v=[{buf:await dec(t.blob),f:fxOf(t),off:0,gain:1}];
- for(const l of t.layers||[])if(!l.mute)v.push({buf:await dec(l.blob),f:fxOf(l),off:(l.off||0)/1000,gain:1});
+// --- autotune: YIN pitch detection + TD-PSOLA retune ---
+const NOTE=['Do','Do#','Re','Re#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'];
+const SCALES={maj:[0,2,4,5,7,9,11],min:[0,2,3,5,7,8,10]};
+const KEYS=[['','Cromatic (orice notă)'],...NOTE.flatMap((n,i)=>[[i+':min',n+' minor'],[i+':maj',n+' major']])];
+function allowed(key){if(!key)return null;const [r,s]=key.split(':');return SCALES[s].map(x=>(x+ +r)%12)}
+function snap(m,al){const r=Math.round(m);if(!al)return r;let best=r,bd=99;for(let k=r-2;k<=r+2;k++){if(al.includes(((k%12)+12)%12)&&Math.abs(k-m)<bd){bd=Math.abs(k-m);best=k}}return best}
+const hannC={};const hann=L=>hannC[L]||(hannC[L]=Float32Array.from({length:L},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/(L-1))));
+const tuneC=new WeakMap();
+function tuneBuf(buf,amt,key){
+ let m=tuneC.get(buf);if(!m)tuneC.set(buf,m=new Map());const ck=amt+'|'+key;if(m.has(ck))return m.get(ck);
+ const sr=buf.sampleRate,N=buf.length,x=new Float32Array(N);
+ for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<N;i++)x[i]+=d[i]/buf.numberOfChannels}
+ const ds=Math.max(1,Math.round(sr/11025)),dsr=sr/ds,M=Math.floor(N/ds),y=new Float32Array(M);
+ for(let i=0;i<M;i++){let s=0;for(let k=0;k<ds;k++)s+=x[i*ds+k];y[i]=s/ds}
+ const W=256,hop=128,maxL=Math.floor(dsr/70),minL=Math.floor(dsr/700),F=Math.max(0,Math.floor((M-W-maxL)/hop));
+ const pit=new Float32Array(F),rms=new Float32Array(F),dd=new Float32Array(maxL+1);let mx=0;
+ for(let f=0;f<F;f++){const i0=f*hop;let e=0;for(let j=0;j<W;j++)e+=y[i0+j]*y[i0+j];rms[f]=Math.sqrt(e/W);mx=Math.max(mx,rms[f]);
+  let run=0;dd[0]=1;let tau=0;
+  for(let t=1;t<=maxL;t++){let s=0;for(let j=0;j<W;j++){const v=y[i0+j]-y[i0+j+t];s+=v*v}run+=s;dd[t]=run?s*t/run:1}
+  for(let t=minL;t<maxL;t++){if(dd[t]<.2){while(t+1<maxL&&dd[t+1]<dd[t])t++;tau=t;break}}
+  if(tau){const a=dd[tau-1],b=dd[tau],c=dd[tau+1],den=a-2*b+c,sh=den?.5*(a-c)/den:0;pit[f]=dsr/(tau+sh)}}
+ const thr=Math.max(mx*.06,.004),p=new Float32Array(F);
+ for(let f=0;f<F;f++){if(rms[f]<thr||!pit[f])continue;const w=[];for(let k=f-2;k<=f+2;k++)if(k>=0&&k<F&&pit[k]&&rms[k]>=thr)w.push(pit[k]);w.sort((a,b)=>a-b);p[f]=w[w.length>>1]}
+ const al=allowed(key),rat=new Float32Array(F),per=new Float32Array(F),alpha=.08+.92*amt*amt;let cs=0;
+ for(let f=0;f<F;f++){let c=0;if(p[f]){const mm=69+12*Math.log2(p[f]/440);c=(snap(mm,al)-mm)*Math.min(1,.35+.65*amt);per[f]=sr/p[f]}
+  cs+= (p[f]?alpha:.3)*(c-cs);rat[f]=Math.pow(2,cs/12)}
+ const fr=t=>Math.min(F-1,Math.max(0,Math.round((t/ds-W/2)/hop)));
+ const mk=[],mP=[];for(let t=0;t<N;){const f=fr(t),P=per[f]?Math.round(per[f]):256;mk.push(t);mP.push(P);t+=P}
+ const out=new Float32Array(N);let k=0;
+ for(let s=0;s<N;){while(k+1<mk.length&&Math.abs(mk[k+1]-s)<=Math.abs(mk[k]-s))k++;
+  const a=mk[k],P=mP[k],f=fr(s),r=per[f]?rat[f]:1,Pt=Math.max(16,Math.round(P/r)),L=2*P,h=hann(L),g=Pt/P;
+  for(let i=0;i<L;i++){const si=a-P+i,oi=s-P+i;if(si>=0&&si<N&&oi>=0&&oi<N)out[oi]+=x[si]*h[i]*g}
+  s+=Pt}
+ const ob=actx().createBuffer(1,N,sr);ob.copyToChannel?ob.copyToChannel(out,0):ob.getChannelData(0).set(out);m.set(ck,ob);return ob}
+async function vbuf(blob,f){const b=await dec(blob);if(!(f.tune>0))return b;await new Promise(r=>setTimeout(r,20));return tuneBuf(b,Math.round(f.tune*20)/20,f.key||'')}
+async function voices(t,withMuted){const v=[{buf:await vbuf(t.blob,fxOf(t)),f:fxOf(t),off:0,gain:1}];
+ for(const l of t.layers||[])if(!l.mute)v.push({buf:await vbuf(l.blob,fxOf(l)),f:fxOf(l),off:(l.off||0)/1000,gain:1});
  if(hasBeat(t)&&!(t.bfx&&t.bfx.mute)){const b=t.bfx||(t.bfx={vol:.8,mute:false,off:0});
   v.push({buf:await dec(cur.beat.blob),f:{clar:0,comp:0,rev:0,echo:0,vol:b.vol,raw:1},off:-(t.bOff)+(b.off||0)/1000,gain:1,beat:true})}
  return v}
@@ -273,13 +308,16 @@ function drawFx(){const t=fxT,L=t.layers;
  const o=fxK=='main'?t:L.find(l=>l.id==fxK),f=fxOf(o),isL=fxK!='main';
  $('#fxl').hidden=!isL;$('#lyn').hidden=!isL;$('#lyd').hidden=!isL;if(isL){$('#lyn').value=o.name;$('#lym').checked=!!o.mute}
  const rows=FXL.map(([k,lab,mi,ma])=>`<div class="sl"><div class="row"><span>${lab}</span><span class="v" id="v_${k}">${Math.round(f[k]*100)}%</span></div><input type="range" min="${mi}" max="${ma}" step=".05" value="${f[k]}" data-fk="${k}"></div>`);
+ rows.splice(1,0,`<div class="sl"><div class="row"><span>Tonalitate autotune</span></div><select data-fk="key" style="width:100%;margin-top:6px;font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:9px 10px">${KEYS.map(([v,n])=>`<option value="${v}"${(f.key||'')==v?' selected':''}>${n}</option>`).join('')}</select></div>`);
  if(isL)rows.push(`<div class="sl"><div class="row"><span>Decalaj (dacă vocea vine prea târziu/devreme)</span><span class="v" id="v_off">${o.off||0} ms</span></div><input type="range" min="-600" max="600" step="5" value="${o.off||0}" data-fk="off"></div>`);
  $('#fxs').innerHTML=rows.join('')}
 $('#fxc').onclick=e=>{const k=e.target.dataset.k;if(!k)return;fxK=k;drawFx()};
 $('#fxs').oninput=e=>{const k=e.target.dataset.fk;if(!k)return;
  if(k=='bvol'||k=='boff'){const b=fxT.bfx,v=+e.target.value;if(k=='bvol'){b.vol=v;$('#v_bvol').textContent=Math.round(v*100)+'%'}else{b.off=v;$('#v_boff').textContent=v+' ms'}lazy();return}
  const o=fxK=='main'?fxT:fxT.layers.find(l=>l.id==fxK),v=+e.target.value;
+ if(k=='key'){fxOf(o).key=e.target.value;lazy();return}
  if(k=='off'){o.off=v;$('#v_off').textContent=v+' ms'}else{fxOf(o)[k]=v;$('#v_'+k).textContent=Math.round(v*100)+'%'}lazy()};
+$('#fxs').onchange=e=>{if(e.target.dataset.fk=='key')$('#fxs').oninput(e)};
 $('#lyn').oninput=e=>{const l=fxT.layers.find(l=>l.id==fxK);if(l){l.name=e.target.value||'Voce';lazy();$('#fxc .on').textContent=l.name}};
 $('#lym').onchange=e=>{if(fxK=='beat'){fxT.bfx.mute=e.target.checked;lazy();return}const l=fxT.layers.find(l=>l.id==fxK);if(l){l.mute=e.target.checked;lazy()}};
 $('#lyd').onclick=e=>{if(!sure(e.target))return;fxT.layers=fxT.layers.filter(l=>l.id!=fxK);fxK='main';save();drawFx()};
