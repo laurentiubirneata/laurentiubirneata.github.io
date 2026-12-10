@@ -36,6 +36,11 @@ input:focus,textarea:focus{border-color:var(--ac)}
 @keyframes p{50%{box-shadow:0 0 0 12px #ff405733}}
 @media(prefers-reduced-motion:reduce){#rec.on{animation:none}}
 #tm{font-size:22px;font-variant-numeric:tabular-nums;color:var(--mu)}
+#dic{margin-left:auto;padding:10px 14px;font-weight:600}
+#dic.on{background:var(--ac);color:#1a1405;border-color:var(--ac)}
+.sw{display:flex;align-items:center;gap:10px;color:var(--mu);font-size:14px;margin:-4px 0 10px}
+.sw input{width:20px;height:20px;accent-color:var(--ac);flex:none}
+#live{color:var(--ac);font-size:15px;font-style:italic;min-height:1.4em;margin:0 2px 8px}
 .take{background:var(--cd);border-radius:14px;padding:10px;margin:8px 0}
 .take audio{width:100%;margin-top:8px;height:38px}
 .tn{padding:7px 10px;font-weight:600}
@@ -58,7 +63,9 @@ input:focus,textarea:focus{border-color:var(--ac)}
  <div class="m" id="fl" style="margin:10px 2px 6px"></div>
  <input id="t" placeholder="Titlu">
  <textarea id="x" placeholder="Scrie versurile aici…"></textarea>
- <div class="rb"><button id="rec" aria-label="Record"></button><div><div id="tm">0:00</div><div class="m" id="rh">Apasă și spune flow-ul</div></div></div>
+ <div class="rb"><button id="rec" aria-label="Record"></button><div><div id="tm">0:00</div><div class="m" id="rh">Apasă și spune flow-ul</div></div><button class="ic" id="dic" hidden>🎙 Dictează</button></div>
+ <label class="sw" id="sww" hidden><input type="checkbox" id="trx">Transcrie și în timp ce înregistrez</label>
+ <div id="live" hidden></div>
  <div id="tk"></div>
 </section>
 </div>
@@ -91,12 +98,13 @@ function renderList(){
 function openNote(id){cur=notes.find(n=>n.id==id);$('#t').value=cur.title;$('#x').value=cur.text;fl();renderTakes();setRec(false);view('n')}
 function fl(){const f=folders.find(x=>x.id==cur.folder);$('#fl').textContent=f?'Folder: '+f.name:'Fără folder'}
 async function newNote(r){const n={id:uid(),title:r?'Flow '+dt(Date.now()):'',text:'',folder:['all','none'].includes(flt)?null:flt,updated:Date.now(),takes:[]};notes.push(n);await put('notes',n);openNote(n.id);if(r)toggle()}
-async function back(){if(rec){toast('Oprește înregistrarea întâi.');return}clearTimeout(tm);if(!cur.title.trim()&&!cur.text.trim()&&!cur.takes.length){notes=notes.filter(n=>n!=cur);await del('notes',cur.id)}else await save();cur=null;urls.forEach(URL.revokeObjectURL);view('l');renderList()}
+async function back(){if(rec){toast('Oprește înregistrarea întâi.');return}stt.stop();clearTimeout(tm);if(!cur.title.trim()&&!cur.text.trim()&&!cur.takes.length){notes=notes.filter(n=>n!=cur);await del('notes',cur.id)}else await save();cur=null;urls.forEach(URL.revokeObjectURL);view('l');renderList()}
 function renderTakes(){urls.forEach(URL.revokeObjectURL);urls=[];
  $('#tk').innerHTML=cur.takes.map(t=>{const u=URL.createObjectURL(t.blob);urls.push(u);return `<div class="take"><div class="row"><input class="tn" data-id="${t.id}" value="${esc(t.name)}"><span class="m">${mmss(t.dur)}</span><button class="ic" data-d="${t.id}">Șterge</button></div><audio controls preload="metadata" src="${u}"></audio></div>`}).join('')}
 function setRec(on){$('#rec').classList.toggle('on',on);$('#rh').textContent=on?'Înregistrez… apasă ca să oprești':'Apasă și spune flow-ul';if(!on)$('#tm').textContent='0:00'}
 async function toggle(){
- if(rec){rec.stop();return}
+ if(rec){stt.stop();rec.stop();return}
+ if(stt.on)stt.stop();
  try{
   const s=await navigator.mediaDevices.getUserMedia({audio:true});
   const mt=['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
@@ -106,7 +114,42 @@ async function toggle(){
    n.takes.push({id:uid(),name:'Take '+(n.takes.length+1),ts:Date.now(),blob:new Blob(ch,{type:r.mimeType||mt||'audio/mp4'}),dur:Date.now()-t0});
    await save();renderTakes()};
   r.start();rec=r;setRec(true);tick=setInterval(()=>$('#tm').textContent=mmss(Date.now()-t0),250);
+  if(SR&&$('#trx').checked)stt.start('rec');
  }catch(e){toast('Microfon: '+((e&&e.name)||'eroare')+' – '+((e&&e.message)||'fără detalii')+'. Trimite-mi textul ăsta.',15000)}
+}
+// --- speech to text (Web Speech API, ro-RO) ---
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const stt={on:false,mode:null,r:null,note:null,fails:0,
+ start(mode){
+  if(!SR||this.on)return;
+  this.on=true;this.mode=mode;this.note=cur;this.fails=0;this.run();
+  if(mode=='dic')$('#dic').classList.add('on'),$('#dic').textContent='■ Oprește';
+  $('#live').hidden=false;$('#live').textContent='Ascult…';
+ },
+ run(){
+  const r=new SR();this.r=r;r.lang='ro-RO';r.continuous=true;r.interimResults=true;
+  r.onresult=e=>{let live='';
+   for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];
+    if(x.isFinal)this.add(x[0].transcript);else live+=x[0].transcript}
+   $('#live').textContent=live||' '};
+  r.onerror=e=>{if(e.error=='no-speech'||e.error=='aborted')return;
+   this.fails++;toast('Transcriere: '+e.error+(this.mode=='rec'?' (înregistrarea audio continuă)':''),8000);
+   if(['not-allowed','service-not-allowed','audio-capture','language-not-supported'].includes(e.error))this.on=false};
+  r.onend=()=>{if(this.on&&this.fails<3)try{this.run()}catch(x){this.stop()}else this.stop()};
+  try{r.start()}catch(x){toast('Transcriere: '+(x.message||x),8000);this.stop()}
+ },
+ add(t){t=t.trim();if(!t||!this.note)return;const n=this.note;
+  n.text=(n.text&&!n.text.endsWith('\n')?n.text+'\n':n.text||'')+t;
+  if(cur==n){$('#x').value=n.text;$('#x').scrollTop=$('#x').scrollHeight}
+  n.updated=Date.now();put('notes',n)},
+ stop(){if(!this.on&&!this.r)return;this.on=false;const r=this.r;this.r=null;
+  if(r)try{r.stop()}catch(x){}
+  $('#dic').classList.remove('on');$('#dic').textContent='🎙 Dictează';$('#live').hidden=true}
+};
+if(SR){$('#dic').hidden=false;$('#sww').hidden=false;
+ try{$('#trx').checked=localStorage.getItem('rf_trx')=='1'}catch(e){}
+ $('#trx').onchange=e=>{try{localStorage.setItem('rf_trx',e.target.checked?'1':'0')}catch(x){}};
+ $('#dic').onclick=()=>{if(rec){toast('Oprește întâi înregistrarea.');return}stt.on?stt.stop():stt.start('dic')};
 }
 function sheet(t,items,nw){$('#st').textContent=t;fns=items.map(i=>i[1]);$('#sl').innerHTML=items.map((i,k)=>`<button class="opt" data-k="${k}">${esc(i[0])}</button>`).join('');onNew=nw;$('#si').hidden=!nw;$('#nf').value='';$('#sh').hidden=false}
 const shut=()=>$('#sh').hidden=true;
@@ -147,7 +190,7 @@ $('#ls').onclick=e=>{const b=e.target.closest('.nt');if(b)openNote(b.dataset.id)
 $('#nn').onclick=()=>newNote(false);$('#qr').onclick=()=>newNote(true);
 $('#bk').onclick=back;$('#rec').onclick=toggle;
 $('#t').oninput=e=>{cur.title=e.target.value;lazy()};$('#x').oninput=e=>{cur.text=e.target.value;lazy()};
-$('#dn').onclick=async e=>{if(rec){toast('Oprește înregistrarea întâi.');return}if(!sure(e.target))return;notes=notes.filter(n=>n!=cur);await del('notes',cur.id);cur=null;view('l');renderList()};
+$('#dn').onclick=async e=>{if(rec){toast('Oprește înregistrarea întâi.');return}if(!sure(e.target))return;stt.stop();notes=notes.filter(n=>n!=cur);await del('notes',cur.id);cur=null;view('l');renderList()};
 $('#tk').oninput=e=>{const t=cur.takes.find(x=>x.id==e.target.dataset.id);if(t){t.name=e.target.value;lazy()}};
 $('#tk').onclick=async e=>{const d=e.target.dataset.d;if(!d||!sure(e.target))return;cur.takes=cur.takes.filter(t=>t.id!=d);await save();renderTakes()};
 $('#mv').onclick=()=>sheet('Mută notița',[['Fără folder',()=>mv(null)],...folders.map(f=>[f.name,()=>mv(f.id)])],async n=>{const f=await mkFolder(n);mv(f.id)});
