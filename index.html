@@ -129,7 +129,21 @@ const sure=b=>{if(b.dataset.a)return true;b.dataset.a=1;const o=b.textContent;b.
 const opn=()=>new Promise((res,rej)=>{const r=indexedDB.open('rapflow',1);r.onupgradeneeded=()=>{r.result.createObjectStore('notes',{keyPath:'id'});r.result.createObjectStore('folders',{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
 const rq=(s,m,f)=>db?new Promise((res,rej)=>{const t=db.transaction(s,m),r=f(t.objectStore(s));t.oncomplete=()=>res(r.result);t.onerror=()=>rej(t.error)}):Promise.resolve([]);
 const all=s=>rq(s,'readonly',o=>o.getAll()),put=(s,v)=>rq(s,'readwrite',o=>o.put(v)),del=(s,k)=>rq(s,'readwrite',o=>o.delete(k));
-const save=()=>{cur.updated=Date.now();return put('notes',cur).catch(()=>toast('Nu s-a putut salva.'))};
+// --- data safety: keep audio as in-memory copies, repair notes whose audio can no longer be read ---
+const memBlob=async(b,type)=>new Blob([await b.arrayBuffer()],{type:type||b.type||'application/octet-stream'});
+async function readable(b){if(!b||!b.size)return false;try{await b.slice(0,Math.min(64,b.size)).arrayBuffer();if(b.size>64)await b.slice(b.size-64).arrayBuffer();return true}catch(e){return false}}
+async function repair(n){const lost=[];
+ if(n.beat&&!(await readable(n.beat.blob))){lost.push('beat-ul „'+n.beat.name+'”');delete n.beat}
+ const keep=[];for(const t of n.takes||[]){
+  if(!(await readable(t.blob))){lost.push(t.name);continue}
+  const L=[];for(const l of t.layers||[]){if(await readable(l.blob))L.push(l);else lost.push(l.name+' din '+t.name)}t.layers=L;keep.push(t)}
+ n.takes=keep;return lost}
+const errTxt=e=>((e&&e.name)||'eroare')+' – '+((e&&e.message)||'fără detalii');
+const save=()=>{const n=cur;if(!n)return Promise.resolve();n.updated=Date.now();
+ return put('notes',n).catch(async e=>{const lost=await repair(n);
+  if(!lost.length)return toast('Nu s-a putut salva: '+errTxt(e)+'. Trimite-mi textul ăsta.',15000);
+  try{await put('notes',n);if(cur==n){renderTakes();drawBeat()}toast('Am reparat notița: '+lost.join(', ')+' nu mai putea fi citit de telefon și l-am scos. Restul e salvat.',15000)}
+  catch(e2){toast('Nu s-a putut salva: '+errTxt(e2)+'. Trimite-mi textul ăsta.',15000)}})};
 const lazy=()=>{clearTimeout(tm);tm=setTimeout(save,400)};
 function view(n){$('#vl').hidden=n!='l';$('#vn').hidden=n!='n';$('#fb').hidden=n!='l'}
 function renderList(){
@@ -160,7 +174,7 @@ async function toggle(){
   r.ondataavailable=e=>e.data&&e.data.size&&ch.push(e.data);
   r.onstop=async()=>{clearInterval(tick);s.getTracks().forEach(t=>t.stop());rec=null;setRec(false);
    if(bsrc)try{bsrc.stop()}catch(e){}
-   const tk={id:uid(),name:'Take '+(n.takes.length+1),ts:Date.now(),blob:new Blob(ch,{type:r.mimeType||mt||'audio/mp4'}),dur:Date.now()-t0,layers:[]};
+   const tk={id:uid(),name:'Take '+(n.takes.length+1),ts:Date.now(),blob:await memBlob(new Blob(ch),r.mimeType||mt||'audio/mp4'),dur:Date.now()-t0,layers:[]};
    if(bsrc){tk.bOff=bStart-((tPlay-tR)/1000+lat);tk.bfx={vol:.8,mute:false,off:0}}
    n.takes.push(tk);await save();renderTakes()};
   r.start();tR=performance.now();rec=r;setRec(true);tick=setInterval(()=>$('#tm').textContent=mmss(Date.now()-t0),250);
@@ -270,8 +284,9 @@ function tuneBuf(buf,amt,key){
 async function vbuf(blob,f){const b=await dec(blob);if(!(f.tune>0))return b;await new Promise(r=>setTimeout(r,20));return tuneBuf(b,Math.round(f.tune*20)/20,f.key||'')}
 async function voices(t,withMuted){const v=[{buf:await vbuf(t.blob,fxOf(t)),f:fxOf(t),off:0,gain:1}];
  for(const l of t.layers||[])if(!l.mute)v.push({buf:await vbuf(l.blob,fxOf(l)),f:fxOf(l),off:(l.off||0)/1000,gain:1});
- if(hasBeat(t)&&!(t.bfx&&t.bfx.mute)){const b=t.bfx||(t.bfx={vol:.8,mute:false,off:0});
-  v.push({buf:await dec(cur.beat.blob),f:{clar:0,comp:0,rev:0,echo:0,vol:b.vol,raw:1},off:-(t.bOff)+(b.off||0)/1000,gain:1,beat:true})}
+ let bb=null;if(hasBeat(t)&&!(t.bfx&&t.bfx.mute)){try{bb=await dec(cur.beat.blob)}catch(e){toast('Beat-ul nu poate fi citit ('+errTxt(e)+'). Redau fără el. Adaugă-l din nou.',10000)}}
+ if(bb){const b=t.bfx||(t.bfx={vol:.8,mute:false,off:0});
+  v.push({buf:bb,f:{clar:0,comp:0,rev:0,echo:0,vol:b.vol,raw:1},off:-(t.bOff)+(b.off||0)/1000,gain:1,beat:true})}
  return v}
 function startAt(s,when,off){if(off<0)s.start(when,Math.min(-off,s.buffer.duration));else s.start(when+off)}
 let play=null;
@@ -351,7 +366,7 @@ async function recLayer(t){if(rec||lrec)return;stt.stop();const c=actx();
  r.onstart=()=>{tRec=performance.now()};
  r.onstop=async()=>{s.getTracks().forEach(x=>x.stop());try{src.stop()}catch(e){}if(bsrc)try{bsrc.stop()}catch(e){}$('#lrb').hidden=true;lrec=null;
   const off=-Math.round((tPlay-tRec)+lat*1000);t.layers=t.layers||[];
-  t.layers.push({id:uid(),name:'Voce '+(t.layers.length+2),blob:new Blob(ch,{type:r.mimeType||mt||'audio/mp4'}),off,mute:false,fx:{...FXD}});
+  t.layers.push({id:uid(),name:'Voce '+(t.layers.length+2),blob:await memBlob(new Blob(ch),r.mimeType||mt||'audio/mp4'),off,mute:false,fx:{...FXD}});
   await save();if(cur==n)renderTakes();toast('Vocea a fost adăugată. Reglează-o din 🎛 Efecte.',5000)};
  r.start();lrec=r;tRec=performance.now();
  const when=c.currentTime+.15;src.start(when);tPlay=performance.now()+150;
@@ -371,8 +386,10 @@ $('#btp').onclick=async()=>{if(bprev)return stopBeatPrev();const c=actx();
 $('#bta').onclick=$('#btc').onclick=()=>{if(rec||lrec)return toast('Oprește întâi înregistrarea.');$('#bfi').click()};
 $('#bfi').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!cur)return;const n=cur;stopBeatPrev();
  const isVid=/^video\//.test(f.type)||/\.(mp4|mov|m4v)$/i.test(f.name);toast(isVid?'Scot sunetul din video…':'Încarc beat-ul…',20000);
- try{actx();const buf=await new Promise((res,rej)=>{f.arrayBuffer().then(ab=>{const p=actx().decodeAudioData(ab,res,rej);if(p&&p.then)p.then(res,rej)},rej)});
-  const blob=isVid?wav(buf):f;bufs.set(blob,buf);
+ try{actx();const raw=await f.arrayBuffer();
+  const buf=await new Promise((res,rej)=>{const p=actx().decodeAudioData(raw.slice(0),res,rej);if(p&&p.then)p.then(res,rej)});
+  // keep our own copy of the bytes: the picked file can disappear from the phone later
+  const blob=isVid?wav(buf):new Blob([raw],{type:f.type||'audio/mpeg'});bufs.set(blob,buf);
   n.beat={name:f.name.replace(/\.[^.]+$/,''),blob,start:0,dur:buf.duration};await save();if(cur==n)drawBeat();
   toast(isVid?'Am scos sunetul din video. Beat-ul e gata.':'Beat-ul e gata.',4000)}
  catch(x){toast('Nu pot citi '+(isVid?'sunetul din video':'fișierul')+': '+((x&&(x.message||x.name))||'format necunoscut'),10000)}};
@@ -433,5 +450,8 @@ $('#nb').onclick=()=>{const v=$('#nf').value.trim();if(v&&onNew)onNew(v)};
 (async()=>{
  try{db=await opn();notes=await all('notes');folders=await all('folders');if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){db=null;toast('Stocarea nu merge în acest browser. Notițele nu se vor păstra.')}
  notes.forEach(n=>n.takes=n.takes||[]);view('l');renderList();
+ // check every saved recording and beat once at start; drop the ones the phone can no longer read so the rest saves again
+ const fixed=[];for(const n of notes){const lost=await repair(n);if(lost.length){fixed.push((n.title||'Fără titlu')+': '+lost.join(', '));try{await put('notes',n)}catch(e){}}}
+ if(fixed.length){renderList();toast('Am reparat '+fixed.length+(fixed.length==1?' notiță':' notițe')+'. Nu mai puteau fi citite: '+fixed.join('; ')+'.',20000)}
 })();
 </script></body></html>
