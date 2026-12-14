@@ -69,6 +69,14 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 .b1{background:var(--ac);color:#1a1405}.b2{background:var(--cd);border:1px solid var(--ln)!important}
 .bt{background:var(--cd);border:1px solid var(--ln);border-radius:14px;padding:10px 12px;margin-top:10px}
 .bname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.ck{width:32px;height:32px;border-radius:50%;border:2px solid var(--mu);flex:none;font-weight:800;font-size:15px;color:#1a1405;padding:0}
+.ck.on{background:var(--ac);border-color:var(--ac)}
+.take.sel{box-shadow:0 0 0 2px var(--ac) inset}
+.cut .sl{margin:10px 0 4px}
+body.selon .w{padding-bottom:240px}
+#selb{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));background:var(--cd);border:1px solid var(--ac);border-radius:16px;padding:10px 12px;z-index:6;max-width:616px;margin:0 auto;box-shadow:0 8px 24px #000a}
+#selb .g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+#selb .g button{padding:11px 8px;border-radius:12px;font-weight:700;font-size:14px}
 #lrb{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--rc);color:#fff;border-radius:16px;padding:12px 14px;display:flex;align-items:center;gap:10px;z-index:7;font-weight:600;max-width:608px;margin:0 auto}
 #lrb button{margin-left:auto;background:#fff;color:var(--rc);padding:8px 14px;border-radius:10px;font-weight:700}
 #ts{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:var(--tx);color:#14141f;padding:10px 16px;border-radius:12px;z-index:9;max-width:90%;font-weight:600}
@@ -115,6 +123,9 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
  <button class="ic" id="lyd" hidden style="margin-top:6px">Șterge vocea asta</button>
  <div class="fxb"><button class="b2" id="fxp">▶ Ascultă tot</button><button class="b1" id="fxv">Salvează ca take nou</button></div>
 </div></div>
+<div id="selb" hidden><div class="row sp"><b id="selt">2 selectate</b><button class="ic" id="selx">✕ Deselectează</button></div>
+ <div class="g" id="selg1"><button class="b1" id="tk1">✂ Păstrează doar porțiunea</button><button class="b1" id="tk2">✂ Scoate porțiunea</button></div>
+ <div class="g" id="selg2"><button class="b2" id="sp1">▶ Suprapuse</button><button class="b2" id="sp2">▶ Una după alta</button><button class="b1" id="ss1">💾 Salvează suprapuse</button><button class="b1" id="ss2">💾 Salvează unite</button></div></div>
 <div id="lrb" hidden><span id="lrt">Înregistrez vocea…</span><button id="lrs">Stop</button></div>
 <input type="file" id="fi" accept=".json,application/json" hidden>
 <div id="ts" hidden></div>
@@ -167,12 +178,13 @@ function renderList(){
  const L=notes.filter(n=>(flt=='all'||(flt=='none'?!n.folder:n.folder==flt))&&(!q||(n.title+' '+n.text).toLowerCase().includes(q))).sort((a,b)=>b.updated-a.updated);
  $('#ls').innerHTML=L.length?L.map(n=>{const f=folders.find(x=>x.id==n.folder);return `<button class="nt" data-id="${n.id}"><b>${esc(n.title||'Fără titlu')}</b><span class="sn">${esc((n.text||'').split('\n').find(l=>l.trim())||'Fără versuri încă')}</span><span>${dt(n.updated)}${n.takes.length?' · '+n.takes.length+' take-uri':''}${f?' · '+esc(f.name):''}</span></button>`}).join(''):'<div class="empty">Nicio notiță aici. Apasă „+ Notiță” sau „● Rec”.</div>';
 }
-function openNote(id){cur=notes.find(n=>n.id==id);$('#t').value=cur.title;$('#x').value=cur.text;fl();renderTakes();setRec(false);drawBeat();view('n')}
+function openNote(id){stopSel();sel=[];cur=notes.find(n=>n.id==id);$('#t').value=cur.title;$('#x').value=cur.text;fl();renderTakes();setRec(false);drawBeat();view('n')}
 function fl(){const f=folders.find(x=>x.id==cur.folder);$('#fl').textContent=f?'Folder: '+f.name:'Fără folder'}
 async function newNote(r){const n={id:uid(),title:r?'Flow '+dt(Date.now()):'',text:'',folder:['all','none'].includes(flt)?null:flt,updated:Date.now(),takes:[]};notes.push(n);await storeNote(n);openNote(n.id);if(r)toggle()}
-async function back(){if(rec||lrec){toast('Oprește înregistrarea întâi.');return}stt.stop();stopBeatPrev();clearTimeout(tm);if(!cur.title.trim()&&!cur.text.trim()&&!cur.takes.length){notes=notes.filter(n=>n!=cur);await dropNote(cur.id)}else await save();cur=null;urls.forEach(URL.revokeObjectURL);view('l');renderList()}
+async function back(){if(rec||lrec){toast('Oprește înregistrarea întâi.');return}stopSel();sel=[];$('#selb').hidden=true;document.body.classList.remove('selon');stt.stop();stopBeatPrev();clearTimeout(tm);if(!cur.title.trim()&&!cur.text.trim()&&!cur.takes.length){notes=notes.filter(n=>n!=cur);await dropNote(cur.id)}else await save();cur=null;urls.forEach(URL.revokeObjectURL);view('l');renderList()}
 function renderTakes(){urls.forEach(URL.revokeObjectURL);urls=[];
- $('#tk').innerHTML=cur.takes.map(t=>{const u=t.blob?URL.createObjectURL(t.blob):'';if(u)urls.push(u);return `<div class="take">${t.stuck?`<div class="ly" style="color:var(--ac);margin:0 0 6px">⚠ Înregistrare veche, păstrată neatinsă. Se poate asculta, dar efectele, mixul și trimiterea pot să nu meargă.</div>`:''}<div class="row"><input class="tn" data-id="${t.id}" value="${esc(t.name)}"><span class="m">${mmss(t.dur)}</span><button class="ic" data-d="${t.id}">Șterge</button></div><audio controls preload="metadata" src="${u}"></audio><div class="tb"><button class="ic" data-fx="${t.id}">🎛 Efecte${hasFx(t)?' •':''}</button><button class="ic" data-ly="${t.id}">+ Voce</button></div>${(t.layers||[]).length?`<div class="ly">Voci adăugate: ${t.layers.map(l=>esc(l.name)+(l.mute?' (mute)':'')).join(', ')}</div>`:''}</div>`}).join('')}
+ $('#tk').innerHTML=cur.takes.map(t=>{const u=t.blob?URL.createObjectURL(t.blob):'';if(u)urls.push(u);return `<div class="take${sel.includes(t.id)?' sel':''}">${t.stuck?`<div class="ly" style="color:var(--ac);margin:0 0 6px">⚠ Înregistrare veche, păstrată neatinsă. Se poate asculta, dar efectele, mixul și trimiterea pot să nu meargă.</div>`:''}<div class="row"><button class="ck${sel.includes(t.id)?' on':''}" data-sel="${t.id}" aria-label="Selectează">${sel.includes(t.id)?sel.indexOf(t.id)+1:''}</button><input class="tn" data-id="${t.id}" value="${esc(t.name)}"><span class="m">${mmss(t.dur)}</span><button class="ic" data-d="${t.id}">Șterge</button></div><audio controls preload="metadata" src="${u}"></audio><div class="tb"><button class="ic" data-fx="${t.id}">🎛 Efecte${hasFx(t)?' •':''}</button><button class="ic" data-ly="${t.id}">+ Voce</button></div>${sel.includes(t.id)?cutHtml(t):''}${(t.layers||[]).length?`<div class="ly">Voci adăugate: ${t.layers.map(l=>esc(l.name)+(l.mute?' (mute)':'')).join(', ')}</div>`:''}</div>`}).join('');afterTakes()}
+function afterTakes(){sel=sel.filter(id=>cur&&cur.takes.some(t=>t.id==id));$('#selb').hidden=sel.length<1;document.body.classList.toggle('selon',sel.length>=1);$('#selg1').hidden=sel.length!=1;$('#selg2').hidden=sel.length<2;$('#selt').textContent=sel.length==1?'1 selectat – alege porțiunea':sel.length+' selectate';if(typeof fillAll=='function')fillAll()}
 function setRec(on){$('#rec').classList.toggle('on',on);$('#rh').textContent=on?'Înregistrez… apasă ca să oprești':'Apasă și spune flow-ul';if(!on)$('#tm').textContent='0:00'}
 async function toggle(){
  if(rec){stt.stop();rec.stop();return}
@@ -409,6 +421,56 @@ $('#bfi').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||
  catch(x){toast('Nu pot citi '+(isVid?'sunetul din video':'fișierul')+': '+((x&&(x.message||x.name))||'format necunoscut'),10000)}};
 $('#btr').onclick=async e=>{if(!sure(e.target))return;stopBeatPrev();delete cur.beat;await save();drawBeat();renderTakes()};
 $('#bts').oninput=e=>{cur.beat.start=+e.target.value;$('#btsv').textContent=sec(cur.beat.start);lazy()};
+// --- select several takes: play/save them on top of each other or one after another ---
+let sel=[],selPlay=null;
+const secs=x=>{x=Math.max(0,x||0);return Math.floor(x/60)+':'+(x%60).toFixed(1).padStart(4,'0')};
+const maxOf=t=>Math.max(.5,Math.round((t.dur||1000)/100)/10);
+const cutOf=t=>(t.cut=t.cut||{from:0,to:null});
+function cutHtml(t){const c=cutOf(t),mx=maxOf(t),row=(k,lab,v,txt)=>`<div class="sl"><div class="row"><span>${lab}</span><span class="v" data-cl="${k}" data-id="${t.id}">${txt}</span></div><input type="range" min="0" max="${mx}" step="0.1" value="${v}" data-ck="${k}" data-id="${t.id}"><div class="stp"><button class="ic" data-ck="${k}" data-id="${t.id}" data-v="-0.1">−0,1 s</button><button class="ic" data-ck="${k}" data-id="${t.id}" data-v="0.1">+0,1 s</button></div></div>`;
+ return `<div class="cut">${row('from','De la',c.from||0,secs(c.from))}${row('to','Până la',c.to==null?mx:c.to,c.to==null?'final':secs(c.to))}</div>`}
+async function selParts(){const P=[];for(const id of sel){const t=cur.takes.find(x=>x.id==id);if(!t)continue;const f=fxOf(t);
+  let buf;try{buf=await vbuf(t.blob,f)}catch(e){throw new Error('„'+t.name+'” nu poate fi citit ('+errTxt(e)+')')}
+  const c=cutOf(t),from=Math.min(Math.max(0,c.from||0),buf.duration-.05),to=c.to==null?buf.duration:Math.min(buf.duration,Math.max(from+.05,c.to));
+  P.push({t,buf,f,from,len:to-from})}return P}
+function stopSel(){if(selPlay){selPlay.forEach(s=>{try{s.stop()}catch(e){}});selPlay=null}if($('#sp1')){$('#sp1').textContent='▶ Suprapuse';$('#sp2').textContent='▶ Una după alta'}}
+async function playSel(seq){const btn=seq?$('#sp2'):$('#sp1');if(selPlay)return stopSel();const c=actx();btn.textContent='…';
+ try{const P=await selParts(),ir=impulse(c,2.2),out=c.createGain();out.connect(c.destination);let w=c.currentTime+.08,end=0;
+  selPlay=P.map(p=>{const s=chain(c,p.buf,p.f,1,out,ir);s.start(w,p.from,p.len);if(seq){w+=p.len;end=w}else end=Math.max(end,w+p.len);return s});
+  const me=selPlay;setTimeout(()=>{if(selPlay==me)stopSel()},(end-c.currentTime)*1000+2600);btn.textContent='■ Stop'}
+ catch(e){selPlay=null;stopSel();toast('Nu pot reda: '+(e.message||e),10000)}}
+async function saveSel(seq){stopSel();const btn=seq?$('#ss2'):$('#ss1'),old=btn.textContent;btn.textContent='Procesez…';btn.disabled=true;const n=cur;
+ try{const P=await selParts(),sr=44100,tail=P.some(p=>p.f.rev>0||p.f.echo>0)?2.5:.2;
+  const dur=(seq?P.reduce((a,p)=>a+p.len,0):Math.max(...P.map(p=>p.len)))+tail;
+  const O=window.OfflineAudioContext||window.webkitOfflineAudioContext,c=new O(2,Math.ceil(dur*sr),sr),ir=impulse(c,2.2);let w=0;
+  P.forEach(p=>{chain(c,p.buf,p.f,1,c.destination,ir).start(w,p.from,p.len);if(seq)w+=p.len});
+  const r=await new Promise((res,rej)=>{c.oncomplete=e=>res(e.renderedBuffer);const q=c.startRendering();if(q&&q.then)q.then(res,rej)});
+  const name=(seq?'Unite: ':'Suprapuse: ')+P.map(p=>p.t.name).join(seq?' → ':' + ');
+  n.takes.push({id:uid(),name,ts:Date.now(),blob:wav(r),dur:Math.round(dur*1000),layers:[]});await save();if(cur==n){sel=[];renderTakes()}
+  toast('Am salvat „'+name+'” ca take nou.',5000)}
+ catch(e){toast('Nu am putut salva: '+(e.message||e),10000)}
+ finally{btn.textContent=old;btn.disabled=false}}
+$('#sp1').onclick=()=>playSel(false);$('#sp2').onclick=()=>playSel(true);
+$('#ss1').onclick=()=>saveSel(false);$('#ss2').onclick=()=>saveSel(true);
+// cut one take: keep only [from,to] or remove [from,to]; result is a new take, the original stays
+async function trimTake(keep){const t=cur.takes.find(x=>x.id==sel[0]);if(!t)return;const btn=keep?$('#tk1'):$('#tk2'),old=btn.textContent;
+ btn.textContent='Procesez…';btn.disabled=true;const n=cur;
+ try{let b;try{b=await dec(t.blob)}catch(e){throw new Error('„'+t.name+'” nu poate fi citit ('+errTxt(e)+')')}
+  const sr=b.sampleRate,N=b.length,c=cutOf(t),a=Math.max(0,Math.min(N,Math.round((c.from||0)*sr))),z=c.to==null?N:Math.max(a,Math.min(N,Math.round(c.to*sr)));
+  const segs=keep?[[a,z]]:[[0,a],[z,N]].filter(([x,y])=>y-x>sr*.02);const len=segs.reduce((s,[x,y])=>s+y-x,0);
+  if(len<sr*.05)throw new Error(keep?'porțiunea aleasă e prea scurtă':'n-ar mai rămâne nimic din take');
+  const ob=actx().createBuffer(b.numberOfChannels,len,sr),F=Math.min(Math.round(sr*.012),len>>2);
+  for(let ch=0;ch<b.numberOfChannels;ch++){const src=b.getChannelData(ch),dst=ob.getChannelData(ch);let o=0;
+   segs.forEach(([x,y],i)=>{dst.set(src.subarray(x,y),o);
+    if(x>0||keep)for(let k=0;k<F&&k<y-x;k++)dst[o+k]*=k/F;            // soft start at a cut
+    if(y<N||keep)for(let k=0;k<F&&k<y-x;k++)dst[o+(y-x)-1-k]*=k/F;     // soft end at a cut
+    o+=y-x})}
+  const nt={id:uid(),name:t.name+(keep?' (tăiat)':' (fără porțiune)'),ts:Date.now(),blob:wav(ob),dur:Math.round(len/sr*1000),layers:[],fx:t.fx?{...t.fx}:undefined};
+  if(t.bOff!=null){nt.bOff=keep?t.bOff+a/sr:t.bOff;nt.bfx=t.bfx?{...t.bfx}:undefined}
+  n.takes.push(nt);await save();if(cur==n){sel=[];renderTakes()}toast('Am salvat „'+nt.name+'” ca take nou. Originalul a rămas.',5000)}
+ catch(e){toast('Nu am putut tăia: '+(e.message||e),10000)}
+ finally{btn.textContent=old;btn.disabled=false}}
+$('#tk1').onclick=()=>trimTake(true);$('#tk2').onclick=()=>trimTake(false);
+$('#selx').onclick=()=>{stopSel();sel=[];renderTakes()};
 function sheet(t,items,nw){$('#st').textContent=t;fns=items.map(i=>i[1]);$('#sl').innerHTML=items.map((i,k)=>`<button class="opt" data-k="${k}">${esc(i[0])}</button>`).join('');onNew=nw;$('#si').hidden=!nw;$('#nf').value='';$('#sh').hidden=false}
 const shut=()=>$('#sh').hidden=true;
 async function mkFolder(n){const f={id:uid(),name:n.trim()};folders.push(f);await put('folders',f);return f}
@@ -455,8 +517,13 @@ $('#nn').onclick=()=>newNote(false);$('#qr').onclick=()=>newNote(true);
 $('#bk').onclick=back;$('#rec').onclick=toggle;
 $('#t').oninput=e=>{cur.title=e.target.value;lazy()};$('#x').oninput=e=>{cur.text=e.target.value;lazy()};
 $('#dn').onclick=async e=>{if(rec){toast('Oprește înregistrarea întâi.');return}if(!sure(e.target))return;stt.stop();notes=notes.filter(n=>n!=cur);await dropNote(cur.id);cur=null;view('l');renderList()};
-$('#tk').oninput=e=>{const t=cur.takes.find(x=>x.id==e.target.dataset.id);if(t){t.name=e.target.value;lazy()}};
+$('#tk').oninput=e=>{const t=cur.takes.find(x=>x.id==e.target.dataset.id);if(!t)return;
+ const k=e.target.dataset.ck;if(k){const c=cutOf(t),v=+e.target.value;if(k=='from'){c.from=v;if(c.to!=null&&c.to<=v+.1)c.to=null}else c.to=v>=maxOf(t)-.05?null:v;
+  const lab=$(`#tk [data-cl="${k}"][data-id="${t.id}"]`);if(lab)lab.textContent=k=='from'?secs(c.from):(c.to==null?'final':secs(c.to));lazy();return}
+ if(e.target.classList.contains('tn')){t.name=e.target.value;lazy()}};
 $('#tk').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.sel){const id=b.dataset.sel,i=sel.indexOf(id);if(i<0)sel.push(id);else sel.splice(i,1);stopSel();renderTakes();return}
+ if(b.dataset.ck){const t=cur.takes.find(x=>x.id==b.dataset.id),el=$(`#tk input[data-ck="${b.dataset.ck}"][data-id="${t.id}"]`);el.value=Math.max(+el.min,Math.min(+el.max,+el.value+ +b.dataset.v));el.dispatchEvent(new Event('input',{bubbles:true}));return}
  if(b.dataset.fx)return openFx(cur.takes.find(t=>t.id==b.dataset.fx));
  if(b.dataset.ly)return recLayer(cur.takes.find(t=>t.id==b.dataset.ly));
  const d=b.dataset.d;if(!d||!sure(b))return;cur.takes=cur.takes.filter(t=>t.id!=d);await save();renderTakes()};
