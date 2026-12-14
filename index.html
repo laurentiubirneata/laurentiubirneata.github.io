@@ -51,7 +51,7 @@ input:focus,textarea:focus{border-color:var(--ac)}
 .tb{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .tb .ic{padding:7px 11px;font-size:14px}
 .ly{color:var(--mu);font-size:13px;margin-top:6px}
-#fx{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;z-index:6}
+#fx{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;z-index:8}
 #fx .pn{max-height:88vh;overflow-y:auto}
 .sl{margin:18px 0}
 .sl .row{justify-content:space-between;font-size:14px}
@@ -124,7 +124,7 @@ body.selon .w{padding-bottom:240px}
  <div class="fxb"><button class="b2" id="fxp">▶ Ascultă tot</button><button class="b1" id="fxv">Salvează ca take nou</button></div>
 </div></div>
 <div id="selb" hidden><div class="row sp"><b id="selt">2 selectate</b><button class="ic" id="selx">✕ Deselectează</button></div>
- <div class="g" id="selg1"><button class="b1" id="tk1">✂ Păstrează doar porțiunea</button><button class="b1" id="tk2">✂ Scoate porțiunea</button></div>
+ <div class="g" id="selg1"><button class="b1" id="tk1">✂ Păstrează doar porțiunea</button><button class="b1" id="tk2">✂ Scoate porțiunea</button><button class="b2" id="tk3" style="grid-column:1/-1">🎛 Efecte pe porțiune</button></div>
  <div class="g" id="selg2"><button class="b2" id="sp1">▶ Suprapuse</button><button class="b2" id="sp2">▶ Una după alta</button><button class="b1" id="ss1">💾 Salvează suprapuse</button><button class="b1" id="ss2">💾 Salvează unite</button></div></div>
 <div id="lrb" hidden><span id="lrt">Înregistrez vocea…</span><button id="lrs">Stop</button></div>
 <input type="file" id="fi" accept=".json,application/json" hidden>
@@ -263,8 +263,8 @@ async function dec(blob){if(bufs.has(blob))return bufs.get(blob);const ab=await 
 function impulse(c,sec){const r=c.sampleRate,n=Math.floor(r*sec),b=c.createBuffer(2,n,r);
  for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3.2)}return b}
 // one voice: src -> clarity EQ -> compressor -> gain -> out (+ reverb/echo sends)
-function chain(c,buf,f,gain,out,irb){
- const s=c.createBufferSource();s.buffer=buf;let n=s;
+function chain(c,buf,f,gain,out,irb){const s=c.createBufferSource();s.buffer=buf;chainFrom(c,s,f,gain,out,irb);return s}
+function chainFrom(c,inp,f,gain,out,irb){let n=inp;
  if(!f.raw){const hp=c.createBiquadFilter();hp.type='highpass';hp.frequency.value=70;n.connect(hp);n=hp}
  if(f.clar>0){
   const body=c.createBiquadFilter();body.type='peaking';body.frequency.value=180;body.Q.value=.8;body.gain.value=2.5*f.clar;
@@ -278,8 +278,7 @@ function chain(c,buf,f,gain,out,irb){
  if(f.rev>0){const cv=c.createConvolver();cv.buffer=irb;const w=c.createGain();w.gain.value=.55*f.rev;g.connect(cv);cv.connect(w);w.connect(out)}
  if(f.echo>0){const d=c.createDelay(2);d.delayTime.value=.32;const fb=c.createGain();fb.gain.value=.25+.25*f.echo;
   const lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3500;const w=c.createGain();w.gain.value=.45*f.echo;
-  g.connect(d);d.connect(lp);lp.connect(fb);fb.connect(d);lp.connect(w);w.connect(out)}
- return s}
+  g.connect(d);d.connect(lp);lp.connect(fb);fb.connect(d);lp.connect(w);w.connect(out)}}
 const hasBeat=t=>t.bOff!=null&&cur&&cur.beat;
 // --- autotune: YIN pitch detection + TD-PSOLA retune ---
 const NOTE=['Do','Do#','Re','Re#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'];
@@ -355,13 +354,14 @@ async function renderMix(t){stopPlay();const btn=$('#fxv');btn.textContent='Proc
 let fxT=null,fxK='main';
 function openFx(t){if(rec)return toast('Oprește întâi înregistrarea.');fxT=t;fxK='main';t.layers=t.layers||[];$('#fxt').textContent='Efecte – '+t.name;drawFx();$('#fx').hidden=false}
 function closeFx(){stopPlay();$('#fx').hidden=true;fxT=null;renderTakes()}
-function drawFx(){const t=fxT,L=t.layers;
- $('#fxc').innerHTML=[['main','Vocea principală'],...L.map(l=>[l.id,l.name]),...(hasBeat(t)?[['beat','🎵 Beat']]:[])].map(([i,n])=>`<button class="chip${fxK==i?' on':''}" data-k="${i}">${esc(n)}</button>`).join('');
+function drawFx(){const t=fxT,L=t.layers,isR=fxK=='region';
+ if(isR){const c=cutOf(t);$('#fxc').innerHTML=`<div class="ly" style="margin:0">Porțiunea ${secs(c.from)} → ${c.to==null?'final':secs(c.to)}. Efectele generale ale take-ului rămân; acestea se adaugă doar pe porțiune.</div>`}
+ else $('#fxc').innerHTML=[['main','Vocea principală'],...L.map(l=>[l.id,l.name]),...(hasBeat(t)?[['beat','🎵 Beat']]:[])].map(([i,n])=>`<button class="chip${fxK==i?' on':''}" data-k="${i}">${esc(n)}</button>`).join('');
  if(fxK=='beat'){const b=t.bfx||(t.bfx={vol:.8,mute:false,off:0});
   $('#fxl').hidden=false;$('#lyn').hidden=true;$('#lym').checked=!!b.mute;$('#lyd').hidden=true;
   $('#fxs').innerHTML=`<div class="sl"><div class="row"><span>Volum beat</span><span class="v" id="v_bvol">${Math.round(b.vol*100)}%</span></div><input type="range" min="0" max="1.5" step=".05" value="${b.vol}" data-fk="bvol"></div>`+
    `<div class="sl"><div class="row"><span>Decalaj beat (dacă vocea nu cade pe ritm)</span><span class="v" id="v_boff">${b.off||0} ms</span></div><input type="range" min="-600" max="600" step="1" value="${b.off||0}" data-fk="boff">${stp('boff')}</div>`;fillAll();return}
- const o=fxK=='main'?t:L.find(l=>l.id==fxK),f=fxOf(o),isL=fxK!='main';
+ const o=fxK=='main'?t:isR?(t.rx=t.rx||{}):L.find(l=>l.id==fxK),f=fxOf(o),isL=fxK!='main'&&!isR;
  $('#fxl').hidden=!isL;$('#lyn').hidden=!isL;$('#lyd').hidden=!isL;if(isL){$('#lyn').value=o.name;$('#lym').checked=!!o.mute}
  const rows=FXL.map(([k,lab,mi,ma])=>`<div class="sl"><div class="row"><span>${lab}</span><span class="v" id="v_${k}">${Math.round(f[k]*100)}%</span></div><input type="range" min="${mi}" max="${ma}" step=".05" value="${f[k]}" data-fk="${k}"></div>`);
  rows.splice(1,0,`<div class="sl"><div class="row"><span>Tonalitate autotune</span></div><select data-fk="key" style="width:100%;margin-top:6px;font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:9px 10px">${KEYS.map(([v,n])=>`<option value="${v}"${(f.key||'')==v?' selected':''}>${n}</option>`).join('')}</select></div>`);
@@ -376,14 +376,41 @@ $('#fxs').onclick=e=>{const b=e.target.closest('[data-sk]');if(!b)return;const e
 $('#fxc').onclick=e=>{const k=e.target.dataset.k;if(!k)return;fxK=k;drawFx()};
 $('#fxs').oninput=e=>{const k=e.target.dataset.fk;if(!k)return;
  if(k=='bvol'||k=='boff'){const b=fxT.bfx,v=+e.target.value;if(k=='bvol'){b.vol=v;$('#v_bvol').textContent=Math.round(v*100)+'%'}else{b.off=v;$('#v_boff').textContent=v+' ms'}lazy();return}
- const o=fxK=='main'?fxT:fxT.layers.find(l=>l.id==fxK),v=+e.target.value;
+ const o=fxK=='main'?fxT:fxK=='region'?(fxT.rx=fxT.rx||{}):fxT.layers.find(l=>l.id==fxK),v=+e.target.value;
  if(k=='key'){fxOf(o).key=e.target.value;lazy();return}
  if(k=='off'){o.off=v;$('#v_off').textContent=v+' ms'}else{fxOf(o)[k]=v;$('#v_'+k).textContent=Math.round(v*100)+'%'}lazy()};
 $('#fxs').onchange=e=>{if(e.target.dataset.fk=='key')$('#fxs').oninput(e)};
 $('#lyn').oninput=e=>{const l=fxT.layers.find(l=>l.id==fxK);if(l){l.name=e.target.value||'Voce';lazy();$('#fxc .on').textContent=l.name}};
 $('#lym').onchange=e=>{if(fxK=='beat'){fxT.bfx.mute=e.target.checked;lazy();return}const l=fxT.layers.find(l=>l.id==fxK);if(l){l.mute=e.target.checked;lazy()}};
 $('#lyd').onclick=e=>{if(!sure(e.target))return;fxT.layers=fxT.layers.filter(l=>l.id!=fxK);fxK='main';save();drawFx()};
-$('#fxp').onclick=()=>playMix(fxT);$('#fxv').onclick=()=>renderMix(fxT);
+$('#fxp').onclick=()=>fxK=='region'?playRegion(fxT):playMix(fxT);$('#fxv').onclick=()=>fxK=='region'?renderRegion(fxT):renderMix(fxT);
+// --- effects on one part of a take: general effects everywhere, extra effects only between "De la" and "Până la" ---
+function openRegionFx(t){if(rec||lrec)return toast('Oprește întâi înregistrarea.');stopSel();fxT=t;fxK='region';t.layers=t.layers||[];
+ $('#fxt').textContent='Efecte pe porțiune – '+t.name;$('#fxv').textContent='Salvează ca take nou';drawFx();$('#fx').hidden=false}
+async function regionGraph(c,t,out,irb,when){const f=fxOf(t),r=fxOf(t.rx=t.rx||{});
+ let A;try{A=await vbuf(t.blob,f)}catch(e){throw new Error('„'+t.name+'” nu poate fi citit ('+errTxt(e)+')')}
+ const B=r.tune>0?tuneBuf(A,Math.round(r.tune*20)/20,r.key||''):A;
+ const cu=cutOf(t),a=Math.min(Math.max(0,cu.from||0),A.duration-.05),z=cu.to==null?A.duration:Math.min(A.duration,Math.max(a+.05,cu.to)),X=.015;
+ const sA=c.createBufferSource();sA.buffer=A;const gA=c.createGain();sA.connect(gA);chainFrom(c,gA,f,1,out,irb);
+ const sB=c.createBufferSource();sB.buffer=B;const gB=c.createGain();sB.connect(gB);const mid=c.createGain();chainFrom(c,gB,f,1,mid,irb);chainFrom(c,mid,{...r,raw:1},1,out,irb);
+ gA.gain.setValueAtTime(1,when);gA.gain.setValueAtTime(1,when+a);gA.gain.linearRampToValueAtTime(0,when+a+X);gA.gain.setValueAtTime(0,when+z);gA.gain.linearRampToValueAtTime(1,when+z+X);
+ gB.gain.setValueAtTime(0,when);gB.gain.setValueAtTime(0,when+a);gB.gain.linearRampToValueAtTime(1,when+a+X);gB.gain.setValueAtTime(1,when+z);gB.gain.linearRampToValueAtTime(0,when+z+X);
+ sA.start(when);sB.start(when);return {src:[sA,sB],dur:A.duration,tail:(f.rev>0||f.echo>0||r.rev>0||r.echo>0)?2.5:.2}}
+async function playRegion(t){if(play)return stopPlay();const c=actx();$('#fxp').textContent='…';
+ try{const out=c.createGain();out.connect(c.destination);const g=await regionGraph(c,t,out,impulse(c,2.2),c.currentTime+.08);play=g.src;
+  const me=play;setTimeout(()=>{if(play==me)stopPlay()},(g.dur+g.tail)*1000+300);$('#fxp').textContent='■ Stop'}
+ catch(e){play=null;$('#fxp').textContent='▶ Ascultă tot';toast('Nu pot reda: '+(e.message||e),10000)}}
+async function renderRegion(t){stopPlay();const btn=$('#fxv');btn.textContent='Procesez…';btn.disabled=true;const n=cur;
+ try{const sr=44100,O=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  const probe=await vbuf(t.blob,fxOf(t)),r=fxOf(t.rx=t.rx||{}),f=fxOf(t),dur=probe.duration+((f.rev>0||f.echo>0||r.rev>0||r.echo>0)?2.5:.2);
+  const c=new O(2,Math.ceil(dur*sr),sr);await regionGraph(c,t,c.destination,impulse(c,2.2),0);
+  const res=await new Promise((ok,no)=>{c.oncomplete=e=>ok(e.renderedBuffer);const q=c.startRendering();if(q&&q.then)q.then(ok,no)});
+  const nt={id:uid(),name:t.name+' (efect porțiune)',ts:Date.now(),blob:wav(res),dur:Math.round(dur*1000),layers:[]};
+  if(t.bOff!=null){nt.bOff=t.bOff;nt.bfx=t.bfx?{...t.bfx}:undefined}
+  n.takes.push(nt);await save();closeFx();if(cur==n){sel=[];renderTakes()}toast('Am salvat „'+nt.name+'” ca take nou. Originalul a rămas.',6000)}
+ catch(e){toast('Nu am putut salva: '+(e.message||e),10000)}
+ finally{btn.textContent='Salvează ca take nou';btn.disabled=false}}
+$('#tk3').onclick=()=>{const t=cur.takes.find(x=>x.id==sel[0]);if(t)openRegionFx(t)};
 $('#fxx').onclick=closeFx;$('#fx').onclick=e=>{if(e.target.id=='fx')closeFx()};
 // record an extra voice over a take
 let lrec=null;
