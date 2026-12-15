@@ -68,6 +68,11 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 .fxb button{flex:1;padding:12px;border-radius:12px;font-weight:700}
 .b1{background:var(--ac);color:#1a1405}.b2{background:var(--cd);border:1px solid var(--ln)!important}
 .bt{background:var(--cd);border:1px solid var(--ln);border-radius:14px;padding:10px 12px;margin-top:10px}
+.lk{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--ln)}
+.lk:first-child{margin-top:8px}
+.lk .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lk .nm small{display:block;color:var(--mu);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.lk a.ic{text-decoration:none;color:var(--tx)}
 .bname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 .ck{width:32px;height:32px;border-radius:50%;border:2px solid var(--mu);flex:none;font-weight:800;font-size:15px;color:#1a1405;padding:0}
 .ck.on{background:var(--ac);border-color:var(--ac)}
@@ -100,6 +105,13 @@ body.selon .w{padding-bottom:240px}
    <div class="row"><span class="bname" id="btn"></span><button class="ic" id="btc">Schimbă</button><button class="ic" id="btr">Scoate</button></div>
    <div class="sl"><div class="row"><span>Pornește beat-ul de la</span><span class="v" id="btsv">0:00</span></div><input type="range" id="bts" min="0" max="10" step="0.5" value="0"></div>
    <div class="row sp"><button class="ic" id="btp">▶ Ascultă de aici</button><label class="sw" style="margin:0"><input type="checkbox" id="btu" checked>Beat în căști la Rec</label></div>
+  </div>
+  <div id="lkl"></div>
+  <button class="ic" id="lka" style="margin-top:8px">🔗 Adaugă link beat</button>
+  <div id="lkf" hidden style="margin-top:8px">
+   <input id="lku" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="Lipește linkul (https://…)">
+   <input id="lkn" placeholder="Nume (opțional), ex. Hex Channel – 120 BPM" style="margin-top:8px">
+   <div class="row" style="margin-top:8px"><button class="ic" id="lks" style="background:var(--ac);color:#1a1405;border-color:var(--ac);font-weight:700">Salvează linkul</button><button class="ic" id="lkc">Anulează</button></div>
   </div>
  </div>
  <input type="file" id="bfi" accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mov" hidden>
@@ -175,10 +187,10 @@ function renderList(){
  const c=[['all','Toate'],...folders.map(f=>[f.id,f.name]),['none','Fără folder']];
  $('#ch').innerHTML=c.map(([i,n])=>`<button class="chip${flt==i?' on':''}" data-f="${i}">${esc(n)}</button>`).join('')+'<button class="chip" data-f="+">+ Folder</button>';
  $('#fd').hidden=['all','none'].includes(flt);
- const L=notes.filter(n=>(flt=='all'||(flt=='none'?!n.folder:n.folder==flt))&&(!q||(n.title+' '+n.text).toLowerCase().includes(q))).sort((a,b)=>b.updated-a.updated);
- $('#ls').innerHTML=L.length?L.map(n=>{const f=folders.find(x=>x.id==n.folder);return `<button class="nt" data-id="${n.id}"><b>${esc(n.title||'Fără titlu')}</b><span class="sn">${esc((n.text||'').split('\n').find(l=>l.trim())||'Fără versuri încă')}</span><span>${dt(n.updated)}${n.takes.length?' · '+n.takes.length+' take-uri':''}${f?' · '+esc(f.name):''}</span></button>`}).join(''):'<div class="empty">Nicio notiță aici. Apasă „+ Notiță” sau „● Rec”.</div>';
+ const L=notes.filter(n=>(flt=='all'||(flt=='none'?!n.folder:n.folder==flt))&&(!q||(n.title+' '+n.text+' '+(n.links||[]).map(l=>l.name+' '+l.url).join(' ')).toLowerCase().includes(q))).sort((a,b)=>b.updated-a.updated);
+ $('#ls').innerHTML=L.length?L.map(n=>{const f=folders.find(x=>x.id==n.folder);return `<button class="nt" data-id="${n.id}"><b>${esc(n.title||'Fără titlu')}${(n.links||[]).length?' 🔗':''}</b><span class="sn">${esc((n.text||'').split('\n').find(l=>l.trim())||'Fără versuri încă')}</span><span>${dt(n.updated)}${n.takes.length?' · '+n.takes.length+' take-uri':''}${f?' · '+esc(f.name):''}</span></button>`}).join(''):'<div class="empty">Nicio notiță aici. Apasă „+ Notiță” sau „● Rec”.</div>';
 }
-function openNote(id){stopSel();sel=[];cur=notes.find(n=>n.id==id);$('#t').value=cur.title;$('#x').value=cur.text;fl();renderTakes();setRec(false);drawBeat();view('n')}
+function openNote(id){stopSel();sel=[];cur=notes.find(n=>n.id==id);setTimeout(()=>{$('#lkf').hidden=true;$('#lka').hidden=false;drawLinks()},0);$('#t').value=cur.title;$('#x').value=cur.text;fl();renderTakes();setRec(false);drawBeat();view('n')}
 function fl(){const f=folders.find(x=>x.id==cur.folder);$('#fl').textContent=f?'Folder: '+f.name:'Fără folder'}
 async function newNote(r){const n={id:uid(),title:r?'Flow '+dt(Date.now()):'',text:'',folder:['all','none'].includes(flt)?null:flt,updated:Date.now(),takes:[]};notes.push(n);await storeNote(n);openNote(n.id);if(r)toggle()}
 async function back(){if(rec||lrec){toast('Oprește înregistrarea întâi.');return}stopSel();sel=[];$('#selb').hidden=true;document.body.classList.remove('selon');stt.stop();stopBeatPrev();clearTimeout(tm);if(!cur.title.trim()&&!cur.text.trim()&&!cur.takes.length){notes=notes.filter(n=>n!=cur);await dropNote(cur.id)}else await save();cur=null;urls.forEach(URL.revokeObjectURL);view('l');renderList()}
@@ -506,6 +518,17 @@ async function trimTake(keep){const t=cur.takes.find(x=>x.id==sel[0]);if(!t)retu
  finally{btn.textContent=old;btn.disabled=false}}
 $('#tk1').onclick=()=>trimTake(true);$('#tk2').onclick=()=>trimTake(false);
 $('#selx').onclick=()=>{stopSel();sel=[];renderTakes()};
+// --- beat links: keep the address of a beat you found, without the audio ---
+function cleanUrl(v){v=(v||'').trim();if(!v)return null;if(!/^https?:\/\//i.test(v)){if(/^[\w-]+(\.[\w-]+)+(\/|$)/.test(v))v='https://'+v;else return null}
+ try{const u=new URL(v);return /^https?:$/.test(u.protocol)?u.href:null}catch(e){return null}}
+function drawLinks(){if(!cur)return;const L=cur.links||[];
+ $('#lkl').innerHTML=L.map(l=>{let h='';try{h=new URL(l.url).hostname.replace(/^www\./,'')}catch(e){}
+  return `<div class="lk"><span class="nm">🔗 ${esc(l.name||h||l.url)}<small>${esc(l.name?h:l.url.replace(/^https?:\/\/(www\.)?/,''))}</small></span><a class="ic" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Deschide</a><button class="ic" data-lkd="${l.id}" aria-label="Șterge linkul">✕</button></div>`}).join('')}
+$('#lka').onclick=()=>{$('#lkf').hidden=false;$('#lka').hidden=true;$('#lku').value='';$('#lkn').value='';$('#lku').focus()};
+$('#lkc').onclick=()=>{$('#lkf').hidden=true;$('#lka').hidden=false};
+$('#lks').onclick=async()=>{const u=cleanUrl($('#lku').value);if(!u)return toast('Linkul nu pare valid. Lipește adresa întreagă, de exemplu https://…',6000);
+ cur.links=cur.links||[];cur.links.push({id:uid(),url:u,name:$('#lkn').value.trim()});await save();drawLinks();$('#lkf').hidden=true;$('#lka').hidden=false;toast('Linkul a fost salvat.',3000)};
+$('#lkl').onclick=async e=>{const b=e.target.closest('[data-lkd]');if(!b||!sure(b))return;cur.links=(cur.links||[]).filter(l=>l.id!=b.dataset.lkd);await save();drawLinks()};
 function sheet(t,items,nw){$('#st').textContent=t;fns=items.map(i=>i[1]);$('#sl').innerHTML=items.map((i,k)=>`<button class="opt" data-k="${k}">${esc(i[0])}</button>`).join('');onNew=nw;$('#si').hidden=!nw;$('#nf').value='';$('#sh').hidden=false}
 const shut=()=>$('#sh').hidden=true;
 async function mkFolder(n){const f={id:uid(),name:n.trim()};folders.push(f);await put('folders',f);return f}
