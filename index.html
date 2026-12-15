@@ -70,8 +70,10 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 .bt{background:var(--cd);border:1px solid var(--ln);border-radius:14px;padding:10px 12px;margin-top:10px}
 .lk{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--ln)}
 .lk:first-child{margin-top:8px}
-.lk .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lk{flex-wrap:wrap}
+.lk .nm{flex:1 1 100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lk .nm small{display:block;color:var(--mu);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.lk .ic{padding:8px 9px;font-size:14px;flex:none}
 .lk a.ic{text-decoration:none;color:var(--tx)}
 .bname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 .ck{width:32px;height:32px;border-radius:50%;border:2px solid var(--mu);flex:none;font-weight:800;font-size:15px;color:#1a1405;padding:0}
@@ -523,12 +525,19 @@ function cleanUrl(v){v=(v||'').trim();if(!v)return null;if(!/^https?:\/\//i.test
  try{const u=new URL(v);return /^https?:$/.test(u.protocol)?u.href:null}catch(e){return null}}
 function drawLinks(){if(!cur)return;const L=cur.links||[];
  $('#lkl').innerHTML=L.map(l=>{let h='';try{h=new URL(l.url).hostname.replace(/^www\./,'')}catch(e){}
-  return `<div class="lk"><span class="nm">🔗 ${esc(l.name||h||l.url)}<small>${esc(l.name?h:l.url.replace(/^https?:\/\/(www\.)?/,''))}</small></span><a class="ic" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Deschide</a><button class="ic" data-lkd="${l.id}" aria-label="Șterge linkul">✕</button></div>`}).join('')}
+  return `<div class="lk"><span class="nm">🔗 ${esc(l.name||h||l.url)}<small>${esc(l.name?h:l.url.replace(/^https?:\/\/(www\.)?/,''))}</small></span><button class="ic" data-lkc="${l.id}">Copiază</button><a class="ic" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Deschide</a><button class="ic" data-lkd="${l.id}" aria-label="Șterge linkul">✕</button></div>`}).join('')}
 $('#lka').onclick=()=>{$('#lkf').hidden=false;$('#lka').hidden=true;$('#lku').value='';$('#lkn').value='';$('#lku').focus()};
 $('#lkc').onclick=()=>{$('#lkf').hidden=true;$('#lka').hidden=false};
 $('#lks').onclick=async()=>{const u=cleanUrl($('#lku').value);if(!u)return toast('Linkul nu pare valid. Lipește adresa întreagă, de exemplu https://…',6000);
  cur.links=cur.links||[];cur.links.push({id:uid(),url:u,name:$('#lkn').value.trim()});await save();drawLinks();$('#lkf').hidden=true;$('#lka').hidden=false;toast('Linkul a fost salvat.',3000)};
-$('#lkl').onclick=async e=>{const b=e.target.closest('[data-lkd]');if(!b||!sure(b))return;cur.links=(cur.links||[]).filter(l=>l.id!=b.dataset.lkd);await save();drawLinks()};
+async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch(e){}
+ const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';document.body.appendChild(a);
+ a.focus();a.select();a.setSelectionRange(0,t.length);let ok=false;try{ok=document.execCommand('copy')}catch(e){}a.remove();return ok}
+$('#lkl').onclick=async e=>{const c=e.target.closest('[data-lkc]');
+ if(c){const l=(cur.links||[]).find(x=>x.id==c.dataset.lkc);if(!l)return;
+  if(await copyText(l.url)){c.textContent='✓ Copiat';setTimeout(()=>c.textContent='Copiază',1800);toast('Linkul a fost copiat. Îl poți lipi oriunde.',3000)}
+  else{$('#st').textContent='Copiază linkul';$('#sl').innerHTML=`<input id="cpx" readonly value="${esc(l.url)}" style="margin-top:10px"><div class="ly">Ține apăsat pe link și alege „Copy”.</div>`;fns=[];$('#si').hidden=true;$('#sh').hidden=false;const x=$('#cpx');x.focus();x.select()}return}
+ const b=e.target.closest('[data-lkd]');if(!b||!sure(b))return;cur.links=(cur.links||[]).filter(l=>l.id!=b.dataset.lkd);await save();drawLinks()};
 function sheet(t,items,nw){$('#st').textContent=t;fns=items.map(i=>i[1]);$('#sl').innerHTML=items.map((i,k)=>`<button class="opt" data-k="${k}">${esc(i[0])}</button>`).join('');onNew=nw;$('#si').hidden=!nw;$('#nf').value='';$('#sh').hidden=false}
 const shut=()=>$('#sh').hidden=true;
 async function mkFolder(n){const f={id:uid(),name:n.trim()};folders.push(f);await put('folders',f);return f}
